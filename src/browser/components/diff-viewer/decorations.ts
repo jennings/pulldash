@@ -98,6 +98,38 @@ const parseKey = (key: string): [number, LineSide] => {
   return [Number(line), side as LineSide];
 };
 
+/** A clickable dot on a commented line's number while comments are hidden. */
+export interface CommentDot {
+  /** The line whose comments the dot folds and unfolds. */
+  line: number;
+  /** Its line number cell. */
+  selector: string;
+}
+
+/** The dot's hit area, from the left edge of the line number cell. */
+export const COMMENT_DOT_WIDTH = 12;
+
+/** Dots for the lines comments are anchored to, but not those with a draft
+ *  (which shows its own dot). */
+export function commentDots(
+  style: DiffViewStyle,
+  rows: readonly DiffRow[],
+  anchorLines: ReadonlySet<string>,
+  draftLines: ReadonlySet<number>
+): CommentDot[] {
+  const contextLines =
+    style === "unified" ? contextLineMap(rows) : new Map<number, number>();
+  const dots: CommentDot[] = [];
+  for (const key of anchorLines) {
+    const [line, side] = parseKey(key);
+    if (draftLines.has(line)) continue;
+    for (const scope of scopesFor(style, side, line, contextLines)) {
+      dots.push({ line, selector: scope.number });
+    }
+  }
+  return dots;
+}
+
 export interface DecorationInput {
   style: DiffViewStyle;
   /** Rows as shown; maps old-side lines of unified context rows. */
@@ -106,6 +138,7 @@ export interface DecorationInput {
   rangeLines: ReadonlySet<string>;
   /** Line numbers with an unsaved comment draft. */
   draftLines: ReadonlySet<number>;
+  dots: readonly CommentDot[];
   /** Hunk index of the gap with keyboard focus. */
   focusedGap: number | null;
 }
@@ -116,6 +149,7 @@ export function buildDecorationCss({
   rows,
   rangeLines,
   draftLines,
+  dots,
   focusedGap,
 }: DecorationInput): string {
   const rules: string[] = [];
@@ -126,23 +160,30 @@ export function buildDecorationCss({
   // Drafts carry no side, so their numbers are not remapped from old to new.
   const noRemap = new Map<number, number>();
 
-  // Lines a comment covers: a dotted-blue edge on the line number.
+  // Lines a comment covers: a dotted-blue edge on the line number, right of
+  // the change bar (Pierre's `::before`).
   for (const key of rangeLines) {
     const [line, side] = parseKey(key);
     for (const scope of scopesFor(style, side, line, contextLines)) {
       rules.push(
-        `${scope.number} { box-shadow: inset 2px 0 0 0 rgb(${BLUE} / 0.55); }`
+        `${scope.number} { background-image: linear-gradient(rgb(${BLUE} / 0.5) 50%, transparent 50%); background-size: 2px 4px; background-position: 4px 0; background-repeat: repeat-y; }`
       );
     }
+  }
+
+  const dot = (color: string) =>
+    `content: ""; position: absolute; left: 1px; top: 50%; width: 8px; height: 8px; border-radius: 9999px; transform: translateY(-50%); background-color: ${color}; box-shadow: 0 0 0 1px var(--diffs-bg);`;
+
+  // Hidden comments: a blue dot that unfolds them.
+  for (const { selector } of dots) {
+    rules.push(`${selector}::after { ${dot(`rgb(${BLUE})`)} }`);
   }
 
   // Unsaved draft: an amber dot, on whichever side the line number is shown.
   for (const line of draftLines) {
     for (const side of ["old", "new"] as const) {
       for (const scope of scopesFor(style, side, line, noRemap)) {
-        rules.push(
-          `${scope.number}::after { content: ""; position: absolute; left: 3px; top: 50%; width: 6px; height: 6px; border-radius: 9999px; transform: translateY(-50%); background-color: rgb(251 191 36); }`
-        );
+        rules.push(`${scope.number}::after { ${dot("rgb(251 191 36)")} }`);
       }
     }
   }
