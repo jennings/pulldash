@@ -115,7 +115,7 @@ test("GraphQL submission publishes summary and inline thread before a held refet
   );
 });
 
-test("submitting a review drops the requests of the reviewer's teams, even if the refetch is stale", async () => {
+test("submitting a review drops the requests of the reviewer and their teams, even if the refetch is stale", async () => {
   const { store, github, reconciled } = setup();
   const teams = spyOn(githubModule, "getCachedTeams").mockReturnValue([
     { org: "O", slug: "mine" },
@@ -126,7 +126,8 @@ test("submitting a review drops the requests of the reviewer's teams, even if th
   const stale = {
     ...store.getSnapshot().pr,
     requested_teams: [team("mine"), team("theirs")],
-  };
+    requested_reviewers: [{ login: "reviewer" }, { login: "other" }],
+  } as PullRequest;
   store.setPr(stale);
   github.getPR = async () => stale;
   github.createPRReview = async () =>
@@ -138,6 +139,9 @@ test("submitting a review drops the requests of the reviewer's teams, even if th
   expect(store.getSnapshot().pr.requested_teams?.map((t) => t.slug)).toEqual([
     "theirs",
   ]);
+  expect(
+    store.getSnapshot().pr.requested_reviewers?.map((r) => r.login)
+  ).toEqual(["other"]);
 });
 
 test("summary-only submission publishes and targets the returned conversation comment, not an old review", async () => {
