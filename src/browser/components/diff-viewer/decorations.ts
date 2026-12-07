@@ -20,8 +20,13 @@ export const SEARCH_HIGHLIGHT_ACTIVE = "pd-search-active";
 
 const BLUE = "59 130 246";
 
-/** Constant rules (diff colors, search highlights). */
+/**
+ * Constant rules (diff colors, search highlights). Pierre's gutter "+" juts
+ * into the code by default, covering its first character; let it overlap only
+ * the code's 1ch leading padding so that character can still be selected.
+ */
 export const STATIC_CSS = `${DIFF_COLORS_CSS}
+[data-utility-button] { margin-right: -1ch; }
 ::highlight(${SEARCH_HIGHLIGHT}) { background-color: light-dark(#fde047, rgb(234 179 8 / 0.6)); color: inherit; }
 ::highlight(${SEARCH_HIGHLIGHT_ACTIVE}) { background-color: light-dark(#fdba74, rgb(249 115 22 / 0.7)); color: inherit; }
 `;
