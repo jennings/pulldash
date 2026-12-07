@@ -1,6 +1,7 @@
 import type { PullRequestFile, ReviewComment } from "@/api/types";
 import { useCallback } from "react";
 import {
+  getCachedTeams,
   useGitHub,
   type Review,
   type ReviewThread,
@@ -669,6 +670,30 @@ export async function submitReview(
     }
 
     github.invalidatePR(owner, repo, pr.number);
+    // GitHub drops the reviewer's own request and those of their teams, but
+    // the refetch below can still return them.
+    const myTeams = new Set(
+      getCachedTeams()
+        .filter((t) => t.org.toLowerCase() === owner.toLowerCase())
+        .map((t) => t.slug)
+    );
+    const dropMyReviewRequests = () => {
+      const latest = store.getSnapshot().pr;
+      if (
+        latest.requested_teams?.some((t) => myTeams.has(t.slug)) ||
+        latest.requested_reviewers?.some((r) => r.login === currentUser)
+      )
+        store.setPr({
+          ...latest,
+          requested_reviewers: latest.requested_reviewers?.filter(
+            (r) => r.login !== currentUser
+          ),
+          requested_teams: latest.requested_teams?.filter(
+            (t) => !myTeams.has(t.slug)
+          ),
+        });
+    };
+    dropMyReviewRequests();
     setLastViewed(`${owner}/${repo}#${pr.number}`);
     // The GraphQL submit path can't be marked centrally — the resulting
     // activity is ours and must not notify.
@@ -685,6 +710,7 @@ export async function submitReview(
     // successful submission into an error or delay navigation.
     void store
       .refreshSubmittedActivity()
+      .then(dropMyReviewRequests)
       .catch((error) =>
         console.error("Failed to refresh submitted activity:", error)
       );

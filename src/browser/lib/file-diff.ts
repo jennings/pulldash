@@ -116,15 +116,17 @@ export function fileDiffFromPatch(input: PatchInput): FileDiffMetadata {
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/;
 
 /**
- * Narrow a single-hunk patch to the lines around a review comment: from
- * `contextLines` before the start of the commented range through its last
- * line. A line is matched by its new-file number (additions, context) or its
- * old-file number (deletions). The kept lines are made contiguous.
+ * Narrow a single-hunk patch to the rows around a review comment, as GitHub
+ * does: from `contextLines` rows before the start of the commented range
+ * through its last line. The last line is the last row numbered `line` by its
+ * new-file number (additions, context) or its old-file number (deletions);
+ * `startLine` is looked up on that same side, so rows of the other side
+ * sharing its numbers cannot widen the range.
  *
  * The hunk header is always rewritten from the kept lines, because GitHub's
  * review-comment `diff_hunk` is cut off at the commented line while its header
- * still declares the full hunk's counts. Without a line, or when nothing falls
- * in the window, the whole hunk is kept. A patch with no parseable hunk header
+ * still declares the full hunk's counts. Without a line, or when no row is
+ * numbered `line`, the whole hunk is kept. A patch with no parseable hunk header
  * is returned unchanged.
  */
 export function windowPatchAroundLines(
@@ -138,9 +140,7 @@ export function windowPatchAroundLines(
   const header = headerAt >= 0 ? HUNK_HEADER.exec(rows[headerAt]!) : null;
   if (!header) return patch;
 
-  const { line } = range;
-  const rangeStart = line ? (range.startLine ?? line) - contextLines : 0;
-  const rangeEnd = line ?? 0;
+  const { line, startLine } = range;
 
   interface Row {
     text: string;
@@ -165,13 +165,18 @@ export function windowPatchAroundLines(
     }
   }
 
-  const inWindow = (row: Row) => {
-    const lineNo = row.newNo ?? row.oldNo;
-    return lineNo !== null && lineNo >= rangeStart && lineNo <= rangeEnd;
-  };
-  const found = line ? body.findIndex(inWindow) : -1;
-  const firstIndex = Math.max(found, 0);
-  let end = found < 0 ? body.length - 1 : body.findLastIndex(inWindow);
+  let end = line
+    ? body.findLastIndex((row) => (row.newNo ?? row.oldNo) === line)
+    : -1;
+  let firstIndex = 0;
+  if (end < 0) end = body.length - 1;
+  else {
+    const side = body[end]!.newNo === null ? "oldNo" : "newNo";
+    const start = startLine
+      ? body.findLastIndex((row, i) => i <= end && row[side] === startLine)
+      : -1;
+    firstIndex = Math.max((start < 0 ? end : start) - contextLines, 0);
+  }
   // A "\ No newline at end of file" marker belongs to the line before it.
   while (body[end + 1]?.text.startsWith("\\")) end++;
   const kept = body.slice(firstIndex, end + 1);

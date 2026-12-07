@@ -1,11 +1,17 @@
 import { expect, test } from "bun:test";
 import type { DiffRow } from "../../lib/file-diff";
-import { STATIC_CSS, buildDecorationCss, draftLinesFor } from "./decorations";
+import {
+  STATIC_CSS,
+  buildDecorationCss,
+  commentDots,
+  draftLinesFor,
+} from "./decorations";
 
 const base = {
   rows: [] as DiffRow[],
   rangeLines: new Set<string>(),
   draftLines: new Set<number>(),
+  dots: [],
   focusedGap: null,
 };
 
@@ -62,6 +68,27 @@ test("old-side lines of unified context rows are drawn under their new number", 
   );
   // A split diff has a column per side, so the old number is right.
   expect(buildDecorationCss({ ...input, style: "split" })).not.toContain('"6"');
+});
+
+test("hidden comments get a dot on their anchor line, except under a draft", () => {
+  const rows: DiffRow[] = [
+    {
+      kind: "line",
+      type: "context",
+      oldLine: 4,
+      newLine: 6,
+      text: "x",
+      hunkIndex: 0,
+    },
+  ];
+  const anchors = new Set(["12:new", "4:old", "3:new"]);
+  const dots = commentDots("unified", rows, anchors, new Set([3]));
+  expect(dots.map((d) => d.line)).toEqual([12, 4, 4]);
+  // An old-side context line is drawn under its new number; the dot still
+  // toggles the comment's own line.
+  expect(dots[2].selector).toContain('[data-column-number="6"]');
+  const css = buildDecorationCss({ ...base, style: "unified", dots });
+  expect(css).toContain(`${dots[0].selector}::after`);
 });
 
 test("the focused gap is outlined by its expand index; search rules are static", () => {

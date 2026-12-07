@@ -16,15 +16,9 @@ import { toPierreSide, type LineSide } from "./selection";
  * up by `key`.
  */
 export interface AnnotationMeta {
-  kind: "thread" | "file-thread" | "pending" | "composer" | "fold";
+  kind: "thread" | "file-thread" | "pending" | "composer";
   /** Identifies the content (see `CommentLayout`); stable across edits. */
   key: string;
-  /** `fold` only: the line whose comments the toggle shows or hides. */
-  line?: number;
-  /** `fold` only: the line's comments are currently shown (unfolded). */
-  expanded?: boolean;
-  /** `fold` only: how many comments the line has. */
-  count?: number;
 }
 
 export type ViewerAnnotation = DiffLineAnnotation<AnnotationMeta>;
@@ -246,7 +240,7 @@ export interface AnnotationInput {
   composer: { line: number; side: LineSide } | null;
   /** All comments are collapsed (the "hide comments" toggle). */
   commentsHidden: boolean;
-  /** With `commentsHidden`: whether this line was individually unfolded. */
+  /** With `commentsHidden`: whether this line was not individually unfolded. */
   isLineHidden: (line: number) => boolean;
   /** Side file-level annotations attach to (`deletions` for a deleted file). */
   fileSide: AnnotationSide;
@@ -258,8 +252,7 @@ export interface AnnotationInput {
  * Pierre's React wrapper keys each annotation's slot by its *array index*, and
  * the viewer keys the content by annotation, so an entry that changes index
  * remounts (losing e.g. a comment being edited). The array is therefore
- * ordered by how often entries come and go: file threads, fold toggles,
- * threads, pending comments, and the composer last. Adding or removing the
+ * ordered by how often entries come and go: file threads, threads, pending comments, and the composer last. Adding or removing the
  * composer never moves another entry, and a new pending comment only moves the
  * composer. Pierre groups by (side, line) and keeps this order within a line,
  * so the composer renders below the threads of its line.
@@ -287,28 +280,6 @@ export function buildAnnotations({
     });
   }
 
-  if (commentsHidden) {
-    const counts = new Map<string, number>();
-    for (const t of layout.threads) {
-      const k = `${t.side}:${t.line}`;
-      counts.set(k, (counts.get(k) ?? 0) + t.comments.length);
-    }
-    for (const p of layout.pending) {
-      const k = `${p.side}:${p.line}`;
-      counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
-    for (const [k, count] of counts) {
-      const [side, line] = k.split(":");
-      push(side as LineSide, Number(line), {
-        kind: "fold",
-        key: `fold:${k}`,
-        line: Number(line),
-        expanded: !isLineHidden(Number(line)),
-        count,
-      });
-    }
-  }
-
   for (const t of layout.threads) {
     if (commentsHidden && isLineHidden(t.line)) continue;
     push(t.side, t.line, { kind: "thread", key: t.key });
@@ -321,16 +292,6 @@ export function buildAnnotations({
     push(composer.side, composer.line, { kind: "composer", key: "composer" });
   }
   return annotations;
-}
-
-function sameMeta(a: AnnotationMeta, b: AnnotationMeta): boolean {
-  if (a.kind !== b.kind || a.key !== b.key) return false;
-  if (a.kind === "fold" && b.kind === "fold") {
-    return (
-      a.expanded === b.expanded && a.count === b.count && a.line === b.line
-    );
-  }
-  return true;
 }
 
 /**
@@ -350,7 +311,8 @@ export function stabilizeAnnotations(
       a.lineNumber !== b.lineNumber ||
       !a.metadata ||
       !b.metadata ||
-      !sameMeta(a.metadata, b.metadata)
+      a.metadata.kind !== b.metadata.kind ||
+      a.metadata.key !== b.metadata.key
     ) {
       return next;
     }
