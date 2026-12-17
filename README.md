@@ -62,7 +62,7 @@ GitHub's API supports [CORS](https://docs.github.com/en/rest/using-the-rest-api/
 
 **PAT** — The user generates a [classic GitHub PAT](https://github.com/settings/tokens) on github and paste it in the UI.
 
-Use the `repo` scope for private repos, or `public_repo` for public repos only.
+Use the `repo` scope for private repos, or `public_repo` for public repos only. Add `read:org` to show org team memberships in user hover cards.
 
 Only a static server is required.
 

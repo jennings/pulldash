@@ -886,6 +886,43 @@ export const queries = {
       meta: { persist: true },
     }),
 
+  /** Teams in `org` that `login` belongs to, as visible to the viewer. Empty
+   *  when `org` is a user account. `missingScope` means the token lacks
+   *  `read:org`, which GitHub requires for any query selecting team fields. */
+  userOrgTeams: (org: string, login: string) =>
+    queryOptions({
+      queryKey: ["user-org-teams", org, login],
+      queryFn: async ({ signal }) => {
+        try {
+          const res = await getOctokit().graphql<{
+            repositoryOwner: {
+              teams?: { nodes: OrgTeam[] };
+            } | null;
+          }>(
+            `query($org: String!, $login: String!) {
+              repositoryOwner(login: $org) {
+                ... on Organization {
+                  teams(first: 100, userLogins: [$login]) { nodes { name slug url } }
+                }
+              }
+            }`,
+            { org, login, request: { signal } }
+          );
+          const teams = (res.repositoryOwner?.teams?.nodes ?? []).sort((a, b) =>
+            a.slug.localeCompare(b.slug)
+          );
+          return { teams, missingScope: false };
+        } catch (e) {
+          if (isInsufficientScopes(e)) return { teams: [], missingScope: true };
+          throw e;
+        }
+      },
+      // A missing scope can be granted at any time (e.g. by editing the PAT),
+      // so re-check it on every hover instead of trusting the cached refusal.
+      staleTime: (query) => (query.state.data?.missingScope ? 0 : 60 * 60_000),
+      meta: { persist: true },
+    }),
+
   /** Issue/PR overview for hover cards. The issues endpoint serves both
    *  kinds; pull_request.merged_at distinguishes merged PRs. */
   issueOverview: (owner: string, repo: string, number: number) =>
@@ -1112,6 +1149,26 @@ export const queries = {
       refetchOnMount: false,
     }),
 };
+
+interface OrgTeam {
+  name: string;
+  slug: string;
+  url: string;
+}
+
+/** GitHub rejects the whole GraphQL query (HTTP 200) with only
+ *  INSUFFICIENT_SCOPES errors when the token can't select a field. */
+function isInsufficientScopes(e: unknown): boolean {
+  if (!e || typeof e !== "object" || !("errors" in e)) return false;
+  const errors = e.errors;
+  return (
+    Array.isArray(errors) &&
+    errors.length > 0 &&
+    errors.every(
+      (err: { type?: string } | null) => err?.type === "INSUFFICIENT_SCOPES"
+    )
+  );
+}
 
 function retryPRSearch(failureCount: number, error: Error): boolean {
   return (

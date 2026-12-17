@@ -4728,6 +4728,11 @@ export function usePRReviewStore(): PRReviewStore {
   return useStore();
 }
 
+/** Owner of the PR being reviewed, or null outside a PRReviewProvider. */
+export function usePRReviewOwner(): string | null {
+  return useContext(PRReviewContext)?.getSnapshot().owner ?? null;
+}
+
 // ============================================================================
 // Utility
 // ============================================================================

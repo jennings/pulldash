@@ -28,6 +28,7 @@ const server = Bun.serve({
         default_permissions: {
           pull_requests: "write",
           contents: "read",
+          members: "read",
         },
       };
 

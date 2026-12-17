@@ -20,7 +20,7 @@ const api = new Hono()
         },
         body: JSON.stringify({
           client_id: GITHUB_CLIENT_ID,
-          scope: "repo read:user",
+          scope: "repo read:user read:org",
         }),
       });
 

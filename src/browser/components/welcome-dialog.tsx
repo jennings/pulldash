@@ -296,7 +296,7 @@ function PATAuthSection({
         <code className="px-1 py-0.5 rounded bg-muted font-mono">repo</code>{" "}
         scope.{" "}
         <a
-          href="https://github.com/settings/tokens/new?scopes=repo,read:user&description=Pulldash"
+          href="https://github.com/settings/tokens/new?scopes=repo,read:user,read:org&description=Pulldash"
           target="_blank"
           rel="noopener noreferrer"
           className="text-foreground hover:underline"
