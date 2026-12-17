@@ -634,7 +634,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const params = new URLSearchParams({
         client_id: config.clientId,
         redirect_uri: redirectUri,
-        scope: "repo read:user",
+        scope: "repo read:user read:org",
         code_challenge_method: "S256",
         code_challenge: codeChallenge,
       });

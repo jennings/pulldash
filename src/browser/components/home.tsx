@@ -2671,7 +2671,7 @@ function PRListItem({ pr, onSelect }: PRListItemProps) {
           {pr.user && (
             <>
               <span className="hidden sm:inline">•</span>
-              <UserHoverCard login={pr.user.login}>
+              <UserHoverCard login={pr.user.login} org={repoInfo?.owner}>
                 <span className="hover:text-blue-400 hover:underline cursor-pointer hidden sm:inline">
                   {pr.user.login}
                 </span>

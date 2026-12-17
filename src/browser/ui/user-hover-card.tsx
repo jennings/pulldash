@@ -1,10 +1,12 @@
 import { useState, useCallback, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MapPin,
   Clock,
   Building2,
   Link as LinkIcon,
   GitPullRequest,
+  Users,
 } from "lucide-react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "./hover-card";
 import {
@@ -12,6 +14,8 @@ import {
   useGitHubSelector,
   type UserProfile,
 } from "../contexts/github";
+import { usePRReviewOwner } from "../contexts/pr-review";
+import { queries } from "../lib/queries";
 import { Skeleton } from "./skeleton";
 import { cn } from "../cn";
 
@@ -30,6 +34,8 @@ interface UserHoverCardProps {
   side?: "top" | "right" | "bottom" | "left";
   /** Alignment of the hover card */
   align?: "start" | "center" | "end";
+  /** Org whose teams to list; defaults to the owner of the PR being reviewed */
+  org?: string;
 }
 
 export function UserHoverCard({
@@ -38,15 +44,24 @@ export function UserHoverCard({
   context,
   side = "bottom",
   align = "start",
+  org,
 }: UserHoverCardProps) {
   const github = useGitHubStore();
+  const queryClient = useQueryClient();
   const ready = useGitHubSelector((s) => s.ready);
+  const prOwner = usePRReviewOwner();
+  const teamsOrg = org ?? prOwner;
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchProfile = useCallback(async () => {
-    if (!ready || profile || loading) return;
+    if (!ready) return;
+    // Start teams alongside the profile so they land before the card opens.
+    if (teamsOrg) {
+      void queryClient.prefetchQuery(queries.userOrgTeams(teamsOrg, login));
+    }
+    if (profile || loading) return;
 
     setLoading(true);
     setError(null);
@@ -59,7 +74,7 @@ export function UserHoverCard({
     } finally {
       setLoading(false);
     }
-  }, [github, ready, login, profile, loading]);
+  }, [github, queryClient, ready, login, teamsOrg, profile, loading]);
 
   return (
     <HoverCard openDelay={300} closeDelay={100}>
@@ -72,7 +87,11 @@ export function UserHoverCard({
         ) : error ? (
           <div className="text-sm text-muted-foreground">{error}</div>
         ) : profile ? (
-          <UserHoverCardContent profile={profile} context={context} />
+          <UserHoverCardContent
+            profile={profile}
+            context={context}
+            teamsOrg={teamsOrg}
+          />
         ) : (
           <UserHoverCardSkeleton />
         )}
@@ -88,9 +107,11 @@ export function UserHoverCard({
 function UserHoverCardContent({
   profile,
   context,
+  teamsOrg,
 }: {
   profile: UserProfile;
   context?: string;
+  teamsOrg: string | null;
 }) {
   // Calculate timezone offset if location suggests a timezone
   const timezoneInfo = getTimezoneDisplay();
@@ -160,6 +181,8 @@ function UserHoverCardContent({
           </div>
         )}
 
+        {teamsOrg && <UserTeams org={teamsOrg} login={profile.login} />}
+
         {profile.location && (
           <div className="flex items-center gap-2 text-sm">
             <MapPin className="w-4 h-4 text-muted-foreground shrink-0" />
@@ -207,6 +230,48 @@ function UserHoverCardContent({
           </span>{" "}
           following
         </span>
+      </div>
+    </div>
+  );
+}
+
+function UserTeams({ org, login }: { org: string; login: string }) {
+  const { data } = useQuery(queries.userOrgTeams(org, login));
+  if (!data) return null;
+
+  if (data.missingScope) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Users className="w-4 h-4 shrink-0" />
+        <span>
+          Add{" "}
+          <code className="px-1 py-0.5 rounded bg-muted font-mono text-xs">
+            read:org
+          </code>{" "}
+          to see teams
+        </span>
+      </div>
+    );
+  }
+
+  if (!data.teams.length) return null;
+
+  return (
+    <div className="flex items-start gap-2 text-sm">
+      <Users className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
+      <div className="flex flex-wrap gap-x-2 gap-y-0.5 min-w-0">
+        {data.teams.map((team) => (
+          <a
+            key={team.slug}
+            href={team.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={team.name}
+            className="text-blue-400 hover:underline"
+          >
+            {org}/{team.slug}
+          </a>
+        ))}
       </div>
     </div>
   );

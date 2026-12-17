@@ -503,3 +503,49 @@ test("orgMembers returns empty for user-owned repos (404)", async () => {
 
   expect(members).toEqual([]);
 });
+
+test("userOrgTeams reports a token without read:org instead of failing", async () => {
+  setOctokit({
+    graphql: async () => {
+      throw Object.assign(
+        new Error("Request failed due to following response errors"),
+        {
+          errors: [
+            {
+              type: "INSUFFICIENT_SCOPES",
+              message:
+                "The 'teams' field requires one of the following scopes: ['read:org']",
+            },
+          ],
+        }
+      );
+    },
+  } as never);
+
+  const result = await queries.userOrgTeams("o", "u").queryFn!({
+    signal: new AbortController().signal,
+    meta: undefined,
+  } as never);
+
+  expect(result).toEqual({ teams: [], missingScope: true });
+});
+
+test("userOrgTeams re-checks a cached missing scope so a newly granted read:org shows teams", async () => {
+  const client = new QueryClient();
+  const options = queries.userOrgTeams("o", "u");
+  client.setQueryData(options.queryKey, { teams: [], missingScope: true });
+  setOctokit({
+    graphql: async () => ({
+      repositoryOwner: {
+        teams: { nodes: [{ name: "Team", slug: "team", url: "" }] },
+      },
+    }),
+  } as never);
+
+  const result = await client.fetchQuery(options);
+
+  expect(result).toEqual({
+    teams: [{ name: "Team", slug: "team", url: "" }],
+    missingScope: false,
+  });
+});
