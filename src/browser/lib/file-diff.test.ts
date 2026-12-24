@@ -184,13 +184,12 @@ const THREAD_HUNK = [
   " g",
 ].join("\n");
 
-test("windowing keeps four lines of context before the comment through its line", () => {
+test("windowing keeps four rows of context before the comment through its line", () => {
   // New-file numbers: a=10 b=11 c=12 d=13 e=14 added one=15 added two=16 f=17
   const windowed = windowPatchAroundLines(THREAD_HUNK, { line: 16 });
   expect(windowed).toBe(
     [
-      "@@ -12,4 +12,5 @@ class A",
-      " c",
+      "@@ -13,3 +13,4 @@ class A",
       " d",
       " e",
       "-removed",
@@ -198,6 +197,29 @@ test("windowing keeps four lines of context before the comment through its line"
       "+added two",
     ].join("\n")
   );
+});
+
+test("windowing ignores deletions numbered like the commented additions", () => {
+  // Old 2-9 are deleted; the comment is on the added (new) lines 3-4.
+  const patch = [
+    "@@ -1,9 +1,4 @@",
+    " a",
+    ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `-old ${n}`),
+    "+new 2",
+    "+new 3",
+    "+new 4",
+  ].join("\n");
+  expect(
+    windowPatchAroundLines(patch, { line: 4, startLine: 3 }).split("\n")
+  ).toEqual([
+    "@@ -7,3 +2,3 @@",
+    "-old 7",
+    "-old 8",
+    "-old 9",
+    "+new 2",
+    "+new 3",
+    "+new 4",
+  ]);
 });
 
 test("windowing a multi-line range starts the context before the range start", () => {

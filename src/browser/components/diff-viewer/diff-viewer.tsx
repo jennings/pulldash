@@ -53,7 +53,13 @@ import {
   type AnnotationMeta,
   type ViewerAnnotation,
 } from "./annotations";
-import { STATIC_CSS, buildDecorationCss, draftLinesFor } from "./decorations";
+import {
+  COMMENT_DOT_WIDTH,
+  STATIC_CSS,
+  buildDecorationCss,
+  commentDots,
+  draftLinesFor,
+} from "./decorations";
 import { useDiffSearch } from "./diff-search";
 import { findGap, lineNextToGap, sameExpansion } from "./gaps";
 import { SearchHighlighter } from "./search-highlight";
@@ -293,6 +299,43 @@ export const DiffViewer = memo(function DiffViewer({
   );
 
   const focusedGapIndex = usePRReviewSelector((s) => s.focusedGapIndex);
+  const draftLines = useMemo(
+    () => draftLinesFor(commentDrafts, filename),
+    [commentDrafts, filename]
+  );
+  const dots = useMemo(
+    () =>
+      commentsHidden
+        ? commentDots(viewMode, rows, layout.anchorLines, draftLines)
+        : [],
+    [commentsHidden, viewMode, rows, layout.anchorLines, draftLines]
+  );
+  const dotsRef = useRef(dots);
+  dotsRef.current = dots;
+
+  // A click on a dot toggles its line's comments. Captured on the shadow
+  // root, before Pierre's own handlers turn it into a line selection.
+  const onDotPointer = useCallback(
+    (event: Event) => {
+      const cell = event
+        .composedPath()
+        .find(
+          (el): el is HTMLElement =>
+            el instanceof HTMLElement && el.hasAttribute("data-column-number")
+        );
+      if (
+        !cell ||
+        (event as MouseEvent).clientX - cell.getBoundingClientRect().left >
+          COMMENT_DOT_WIDTH
+      )
+        return;
+      const dot = dotsRef.current.find((d) => cell.matches(d.selector));
+      if (!dot) return;
+      event.stopPropagation();
+      if (event.type === "click") store.toggleLineComments(dot.line);
+    },
+    [store]
+  );
 
   // Constant `unsafeCSS`, and a viewer-owned stylesheet for the rules that
   // follow comment and focus state: changing Pierre's options would make it
@@ -304,17 +347,11 @@ export const DiffViewer = memo(function DiffViewer({
         style: viewMode,
         rows,
         rangeLines: layout.rangeLines,
-        draftLines: draftLinesFor(commentDrafts, filename),
+        draftLines,
+        dots,
         focusedGap: focusedGapIndex,
       }),
-    [
-      viewMode,
-      rows,
-      layout.rangeLines,
-      commentDrafts,
-      filename,
-      focusedGapIndex,
-    ]
+    [viewMode, rows, layout.rangeLines, draftLines, dots, focusedGapIndex]
   );
   useEffect(
     () => decorationSheet.replaceSync(decorationCss),
@@ -340,6 +377,8 @@ export const DiffViewer = memo(function DiffViewer({
       const root = node.shadowRoot;
       if (root && !root.adoptedStyleSheets.includes(decorationSheet)) {
         root.adoptedStyleSheets = [...root.adoptedStyleSheets, decorationSheet];
+        root.addEventListener("pointerdown", onDotPointer, true);
+        root.addEventListener("click", onDotPointer, true);
       }
       highlighter.attach(node);
 
@@ -367,7 +406,7 @@ export const DiffViewer = memo(function DiffViewer({
       }
       syncView(instance);
     },
-    [highlighter, syncView, decorationSheet]
+    [highlighter, syncView, decorationSheet, onDotPointer]
   );
 
   /** Expand the whole collapsed gap before hunk `hunkIndex`. */

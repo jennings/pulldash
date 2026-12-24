@@ -538,7 +538,15 @@ function createGitHubStore() {
   // ---------------------------------------------------------------------------
 
   function initialize(token: string) {
-    octokit = new RetryOctokit({ auth: token });
+    octokit = new RetryOctokit({
+      auth: token,
+      // GitHub sends max-age=60: without revalidation, the browser serves a
+      // stale copy right after a mutation (React Query does the caching).
+      request: {
+        fetch: (url: RequestInfo | URL, init?: RequestInit) =>
+          fetch(url, { ...init, cache: "no-cache" }),
+      },
+    });
     wrapOctokitWithHooks(octokit);
     batcher = new GraphQLBatcher(octokit);
     setOctokit(octokit);

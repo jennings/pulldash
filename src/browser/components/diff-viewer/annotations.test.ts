@@ -217,7 +217,7 @@ test("file-level threads are line 0 annotations on the side that exists", () => 
   expect(build("deletions")[0].side).toBe("deletions");
 });
 
-test("hiding comments leaves a fold toggle per commented line, unless the line is unfolded", () => {
+test("hiding comments drops the threads of every line not unfolded", () => {
   const layout = layoutFor([
     comment({ id: 1, line: 5 }),
     comment({ id: 2, in_reply_to_id: 1, line: 5 }),
@@ -230,25 +230,9 @@ test("hiding comments leaves a fold toggle per commented line, unless the line i
       commentsHidden: true,
       isLineHidden: (line) => !unfolded.includes(line),
       fileSide: "additions",
-    }).map((a) => [a.lineNumber, a.metadata?.kind, a.metadata?.expanded]);
-  expect(build([])).toEqual([
-    [5, "fold", false],
-    [9, "fold", false],
-  ]);
-  expect(build([9])).toEqual([
-    [5, "fold", false],
-    [9, "fold", true],
-    [9, "thread", undefined],
-  ]);
-  expect(
-    buildAnnotations({
-      layout,
-      composer: null,
-      commentsHidden: true,
-      isLineHidden: () => true,
-      fileSide: "additions",
-    })[0].metadata?.count
-  ).toBe(2);
+    }).map((a) => [a.lineNumber, a.metadata?.kind]);
+  expect(build([])).toEqual([]);
+  expect(build([9])).toEqual([[9, "thread"]]);
 });
 
 test("stabilizeAnnotations keeps the previous array when nothing moved", () => {

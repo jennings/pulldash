@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { IssueComment, PullRequest, Review } from "@/api/types";
+import * as githubModule from "../github";
 import type { GitHubStore } from "../github";
 import { PRReviewStore } from ".";
 import { submitReview } from "./useReviewActions";
@@ -112,6 +113,35 @@ test("GraphQL submission publishes summary and inline thread before a held refet
   expect(buildOverviewTimeline(store.getSnapshot()).navigationIds).toContain(
     "pullrequestreview-42"
   );
+});
+
+test("submitting a review drops the requests of the reviewer and their teams, even if the refetch is stale", async () => {
+  const { store, github, reconciled } = setup();
+  const teams = spyOn(githubModule, "getCachedTeams").mockReturnValue([
+    { org: "O", slug: "mine" },
+    { org: "other", slug: "theirs" },
+  ]);
+  const team = (slug: string) =>
+    ({ slug }) as NonNullable<PullRequest["requested_teams"]>[number];
+  const stale = {
+    ...store.getSnapshot().pr,
+    requested_teams: [team("mine"), team("theirs")],
+    requested_reviewers: [{ login: "reviewer" }, { login: "other" }],
+  } as PullRequest;
+  store.setPr(stale);
+  github.getPR = async () => stale;
+  github.createPRReview = async () =>
+    ({ id: 7, state: "APPROVED", user: { login: "reviewer" } }) as Review;
+
+  await submitReview(store, github, "APPROVE");
+  await reconciled();
+  teams.mockRestore();
+  expect(store.getSnapshot().pr.requested_teams?.map((t) => t.slug)).toEqual([
+    "theirs",
+  ]);
+  expect(
+    store.getSnapshot().pr.requested_reviewers?.map((r) => r.login)
+  ).toEqual(["other"]);
 });
 
 test("summary-only submission publishes and targets the returned conversation comment, not an old review", async () => {
