@@ -18,8 +18,14 @@ self.addEventListener("install", (e) => {
       const cache = await caches.open(CACHE);
       // Individually, so one 404 cannot fail the whole install: the previous
       // list used addAll, and a single miss rejects the promise, leaving the
-      // worker stuck in "installing" forever.
-      await Promise.all(PRECACHE.map((url) => cache.add(url).catch(() => {})));
+      // worker stuck in "installing" forever. "reload" bypasses the HTTP cache:
+      // Pages serves index.html with max-age=600, so a plain add stored the
+      // previous build's shell under the new worker.
+      await Promise.all(
+        PRECACHE.map((url) =>
+          cache.add(new Request(url, { cache: "reload" })).catch(() => {})
+        )
+      );
       await self.skipWaiting();
     })()
   );
@@ -48,21 +54,32 @@ async function shell() {
   );
 }
 
+// GitHub Pages has no SPA fallback: every client route (/:owner/:repo/pull/:n)
+// is a 404. Answer those with the deployed shell from the network, so a deep
+// link runs the current build; the cached shell is only for a dead network.
+async function navigate(req) {
+  try {
+    const res = await fetch(req);
+    if (res.ok) return res;
+    const index = await fetch("/", { cache: "no-cache" });
+    if (index.ok) {
+      const cache = await caches.open(CACHE);
+      await cache.put("/", index.clone());
+      return index;
+    }
+    return res;
+  } catch {
+    return shell();
+  }
+}
+
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   if (!req.url.startsWith(self.location.origin)) return;
 
-  // Navigations: try the network so a deploy is picked up, fall back to the
-  // cached shell so a dropped connection still opens the app. A non-ok response
-  // counts as unusable - it is usually the SPA fallback returning HTML for a
-  // route that no longer exists.
   if (req.mode === "navigate") {
-    e.respondWith(
-      fetch(req)
-        .then((res) => (res.ok ? res : shell()))
-        .catch(() => shell())
-    );
+    e.respondWith(navigate(req));
     return;
   }
 
