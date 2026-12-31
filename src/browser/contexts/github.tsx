@@ -179,6 +179,28 @@ export interface PullRequestStackData {
   entries: PullRequestStackEntry[];
 }
 
+export interface DescriptionVersion {
+  /** UserContentEdit node id; fetch its text with `descriptionVersionBody`. */
+  id: string;
+  editedAt: string;
+  editor: { login: string; avatarUrl: string } | null;
+  /** The description as first posted, rather than an edit. */
+  isOriginal: boolean;
+  /** GitHub has deleted this version's content from the history. */
+  deleted: boolean;
+  /** The version this one replaced; null for the original, or when older
+   *  history wasn't fetched. */
+  previousId: string | null;
+}
+
+export interface DescriptionEditHistory {
+  /** Versions of the PR description, newest first. Ends with the original
+   *  post unless `truncated`. */
+  versions: DescriptionVersion[];
+  /** More versions exist on GitHub than were fetched. */
+  truncated: boolean;
+}
+
 export function groupCommitsIntoVersions(
   commits: PRCommit[],
   maxGapMinutes = 2

@@ -460,6 +460,79 @@ test("pullRequestReviews paginates until a partial page", async () => {
   expect(calls[1]).toMatchObject({ per_page: 100, page: 2 });
 });
 
+test("pullRequestDescriptionEdits links each version to the one it replaced", async () => {
+  const editor = { login: "alice", avatarUrl: "a.png" };
+  setOctokit({
+    graphql: async () => ({
+      repository: {
+        pullRequest: {
+          createdAt: "2026-12-05T08:23:40Z",
+          userContentEdits: {
+            pageInfo: { hasNextPage: false },
+            nodes: [
+              {
+                id: "b",
+                editedAt: "2026-12-05T08:23:48Z",
+                deletedAt: "2026-12-06T00:00:00Z",
+                editor,
+              },
+              {
+                id: "c",
+                editedAt: "2026-12-07T08:05:37Z",
+                deletedAt: null,
+                editor: null,
+              },
+              // GitHub's entry for the original post, at PR creation time
+              {
+                id: "a",
+                editedAt: "2026-12-05T08:23:40Z",
+                deletedAt: null,
+                editor,
+              },
+            ],
+          },
+        },
+      },
+    }),
+  } as never);
+
+  const history = await queries.pullRequestDescriptionEdits("o", "r", 1)
+    .queryFn!({
+    signal: new AbortController().signal,
+    meta: undefined,
+  } as never);
+
+  expect(history).toEqual({
+    versions: [
+      {
+        id: "c",
+        editedAt: "2026-12-07T08:05:37Z",
+        editor: null,
+        isOriginal: false,
+        deleted: false,
+        previousId: "b",
+      },
+      {
+        id: "b",
+        editedAt: "2026-12-05T08:23:48Z",
+        editor,
+        isOriginal: false,
+        deleted: true,
+        previousId: "a",
+      },
+      {
+        id: "a",
+        editedAt: "2026-12-05T08:23:40Z",
+        editor,
+        isOriginal: true,
+        deleted: false,
+        previousId: null,
+      },
+    ],
+    truncated: false,
+  });
+});
+
 test("orgMembers paginates until a partial page", async () => {
   const member = (n: number) =>
     ({ login: `user-${n}`, avatar_url: "" }) as never;
