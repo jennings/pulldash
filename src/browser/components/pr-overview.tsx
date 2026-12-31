@@ -55,6 +55,7 @@ import { Markdown, MarkdownEditor } from "../ui/markdown";
 import { getReplyText } from "../lib/comment-reply";
 import { UserHoverCard, UserAvatar } from "../ui/user-hover-card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
+import { DescriptionEditedButton } from "./description-edit-history";
 import { EmojiReactions } from "./emoji-reactions";
 import {
   usePRReviewSelector,
@@ -314,6 +315,18 @@ export const PROverview = memo(function PROverview() {
     login: c.login || "",
     avatar_url: c.avatar_url || "",
   }));
+  // Stable element so the memoized description CommentBox doesn't re-render.
+  const descriptionEditedIndicator = useMemo(
+    () => (
+      <DescriptionEditedButton
+        owner={owner}
+        repo={repo}
+        number={pr.number}
+        htmlUrl={pr.html_url}
+      />
+    ),
+    [owner, repo, pr.number, pr.html_url]
+  );
   const [showReviewersPicker, setShowReviewersPicker] = useState(false);
   const [showAssigneesPicker, setShowAssigneesPicker] = useState(false);
   const [reviewersPickerPosition, setReviewersPickerPosition] = useState({
@@ -1377,6 +1390,7 @@ export const PROverview = memo(function PROverview() {
                   id="pr-description"
                   user={pr.user}
                   createdAt={pr.created_at}
+                  editedIndicator={descriptionEditedIndicator}
                   commentUrl={pr.html_url}
                   body={pr.body}
                   bodyHtml={pr.body_html}
@@ -2616,6 +2630,7 @@ const CommentBox = memo(function CommentBox({
   id,
   user,
   createdAt,
+  editedIndicator,
   updatedAt,
   commentUrl,
   onGitHubUrl,
@@ -2635,6 +2650,8 @@ const CommentBox = memo(function CommentBox({
   user: { login: string; avatar_url: string } | null;
   createdAt: string;
   updatedAt?: string;
+  /** Replaces the default "edited" timestamp in the header. */
+  editedIndicator?: React.ReactNode;
   commentUrl?: string;
   /** Canonical GitHub permalink for this comment, shown as an "Open in GitHub" action */
   onGitHubUrl?: string;
@@ -2730,11 +2747,12 @@ const CommentBox = memo(function CommentBox({
             <TimeAgo date={new Date(createdAt)} />
           )}
         </span>
-        {updatedAt && updatedAt !== createdAt && (
-          <span className="text-muted-foreground">
-            · edited <TimeAgo date={new Date(updatedAt)} />
-          </span>
-        )}
+        {editedIndicator ??
+          (updatedAt && updatedAt !== createdAt && (
+            <span className="text-muted-foreground">
+              · edited <TimeAgo date={new Date(updatedAt)} />
+            </span>
+          ))}
         {id && <TimelineCommentUnreadBadge id={id} />}
         {isAuthor && (
           <span className="ml-auto px-1.5 py-0.5 text-xs border border-border rounded text-muted-foreground">

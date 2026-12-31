@@ -33,6 +33,7 @@ import { getOctokit } from "./github-client";
 import * as PersistentCache from "./persistent-cache";
 import type {
   CurrentUserData,
+  DescriptionEditHistory,
   IssueComment,
   PRCommit,
   PRSearchResult,
@@ -495,6 +496,83 @@ export const queries = {
         } satisfies PullRequestStackData;
       },
       staleTime: 30_000,
+    }),
+
+  pullRequestDescriptionEdits: (owner: string, repo: string, number: number) =>
+    queryOptions({
+      queryKey: ["pull-request", owner, repo, number, "description-edits"],
+      queryFn: async ({ signal }): Promise<DescriptionEditHistory> => {
+        const data = await getOctokit().graphql<{
+          repository: {
+            pullRequest: {
+              createdAt: string;
+              userContentEdits: {
+                pageInfo: { hasNextPage: boolean };
+                nodes: Array<{
+                  id: string;
+                  editedAt: string;
+                  deletedAt: string | null;
+                  editor: { login: string; avatarUrl: string } | null;
+                }>;
+              } | null;
+            };
+          };
+        }>(
+          `query GetDescriptionEdits($owner: String!, $repo: String!, $number: Int!) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                createdAt
+                userContentEdits(first: 100) {
+                  pageInfo { hasNextPage }
+                  nodes { id editedAt deletedAt editor { login avatarUrl } }
+                }
+              }
+            }
+          }`,
+          { owner, repo, number, request: { signal } }
+        );
+        const { createdAt, userContentEdits } = data.repository.pullRequest;
+        // GitHub records the original post as the oldest history entry,
+        // stamped with the PR's creation time.
+        const created = new Date(createdAt).getTime();
+        const nodes = [...(userContentEdits?.nodes ?? [])].sort(
+          (a, b) =>
+            new Date(b.editedAt).getTime() - new Date(a.editedAt).getTime()
+        );
+        return {
+          versions: nodes.map((node, i) => ({
+            id: node.id,
+            editedAt: node.editedAt,
+            editor: node.editor,
+            isOriginal: new Date(node.editedAt).getTime() === created,
+            deleted: node.deletedAt !== null,
+            previousId: nodes[i + 1]?.id ?? null,
+          })),
+          truncated: userContentEdits?.pageInfo.hasNextPage ?? false,
+        };
+      },
+      staleTime: 30_000,
+    }),
+
+  /** Full text of one description version; null once deleted on GitHub. */
+  descriptionVersionBody: (id: string) =>
+    queryOptions({
+      queryKey: ["description-version", id],
+      queryFn: async ({ signal }) => {
+        const data = await getOctokit().graphql<{
+          node: { diff: string | null } | null;
+        }>(
+          `query GetDescriptionVersion($id: ID!) {
+            node(id: $id) { ... on UserContentEdit { diff } }
+          }`,
+          { id, request: { signal } }
+        );
+        // Despite its name, `diff` holds the whole description at that version.
+        return data.node?.diff?.replace(/\r\n/g, "\n") ?? null;
+      },
+      staleTime: Infinity,
+      gcTime: 5 * 60_000,
+      meta: { immutable: true },
     }),
 
   pullRequestComments: (owner: string, repo: string, number: number) =>
